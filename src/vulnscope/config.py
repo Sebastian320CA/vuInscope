@@ -13,6 +13,13 @@ def _bool(name: str, default: bool) -> bool:
     return os.environ.get(name, "1" if default else "0").strip().lower() in ("1", "true", "yes", "on")
 
 
+def _default_db_path() -> str:
+    """Vercel's filesystem is read-only except /tmp, so the default DB must live there (data is ephemeral)."""
+    if os.environ.get("VERCEL"):
+        return "/tmp/vulnscope.db"
+    return "instance/vulnscope.db"
+
+
 @dataclass
 class Settings:
     env: str = "development"
@@ -43,7 +50,7 @@ class Settings:
         s = cls(
             env=env,
             secret_key=os.environ.get("SECRET_KEY", ""),
-            db_path=os.environ.get("DATABASE_PATH", "instance/vulnscope.db"),
+            db_path=os.environ.get("DATABASE_PATH") or _default_db_path(),
             admin_username=os.environ.get("ADMIN_USERNAME", "admin"),
             admin_password_hash=os.environ.get("ADMIN_PASSWORD_HASH", ""),
             ai_enabled=_bool("AI_ENABLED", True),
