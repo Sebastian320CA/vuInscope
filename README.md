@@ -1,263 +1,306 @@
 # VulnScope
 
-**Registro y analizador de vulnerabilidades.**
-Sube un proyecto comprimido y VulnScope te muestra **dónde están los errores, qué tan probable es un ataque, si el proyecto aprueba el Quality Gate y cómo solucionarlo**. El resultado se puede descargar como reporte en PDF.
+**A vulnerability registry and static analyzer.**
+Upload a compressed project and VulnScope shows you **where the bugs are, how likely an attack is, whether the project passes a Quality Gate, and how to fix each finding**. Results can be downloaded as a PDF report.
 
-Evolución del proyecto del Grupo 4 — *Cloud Computing para el desarrollo de software*.
+**Live demo:** <https://vulnscope-sigma.vercel.app>
+
+Evolution of the Group 4 project for *Cloud Computing for Software Development*.
 
 ---
 
-## Tabla de contenido
+## Table of contents
 
-- [Funcionalidades](#funcionalidades)
-- [Lenguajes y archivos analizados](#lenguajes-y-archivos-analizados)
+- [Features](#features)
+- [Supported languages and files](#supported-languages-and-files)
 - [Quality Gate](#quality-gate)
-- [Reporte en PDF](#reporte-en-pdf)
-- [Inicio rápido](#inicio-rápido)
-- [Arquitectura hexagonal](#arquitectura-hexagonal)
-- [Idioma y modos de color](#idioma-y-modos-de-color)
-- [Despliegue en producción](#despliegue-en-producción)
-- [Seguridad implementada](#seguridad-implementada)
-- [Limitaciones](#limitaciones)
-- [Cambios respecto al proyecto original](#cambios-respecto-al-proyecto-original)
+- [PDF report](#pdf-report)
+- [Quick start](#quick-start)
+- [API](#api)
+- [Hexagonal architecture](#hexagonal-architecture)
+- [Language and color modes](#language-and-color-modes)
+- [Deployment](#deployment)
+- [Security](#security)
+- [Limitations](#limitations)
+- [Changes from the original project](#changes-from-the-original-project)
+- [Authors](#authors)
 
 ---
 
-## Funcionalidades
+## Features
 
-| Funcionalidad | Dónde está |
+| Feature | Where it lives |
 |---|---|
-| Landing que explica el proyecto + botón "Launch console" | `/` → `/app` |
-| Carga de proyectos comprimidos (`.zip`, `.tar`, `.tar.gz`, `.tar.bz2`, `.tar.xz`) **o de un solo archivo de código** (`main.c`, `App.java`, `app.py`…) | `adapters/outbound/archive_reader.py` |
-| Detección de vulnerabilidades (59 reglas, con archivo y línea), incluidas 13 reglas de **C/C++** y 9 de **Java** | `domain/rules.py`, `domain/scanner.py` |
-| **Quality Gate**: veredicto Aprobado / Aprobado con advertencias / Reprobado según la severidad de los hallazgos | `domain/gate.py` |
-| **Reporte en PDF** con encabezado, resumen, tabla de hallazgos y tarjetas por severidad | Botón "Descargar reporte (PDF)" · `static/css/site.css` (sección 12) |
-| Reporte en JSON | Botón "Descargar reporte (JSON)" |
-| **Revisión de código con IA**: el modelo lee los archivos y reporta vulnerabilidades por su cuenta (cualquier lenguaje), validando su salida | `application/ai_review.py` |
-| Cómo solucionarlo (fix + ejemplo por hallazgo) + asistente de IA | `application/use_cases.py` (`AIAdvisor`) |
-| IA con API pública, sin clave (Pollinations.AI, configurable) | `adapters/outbound/ai_http.py` |
-| Cadena de Markov: riesgo de la ruta de ataque (puntaje 0–100 y ruta más probable) | `domain/markov.py`, `domain/risk.py` |
-| Playbooks de mitigación (simulación) | `domain/playbooks.py` |
-| Bloqueo de duplicados exactos al crear (HTTP 409 + aviso) | `RegistryService`, índice `UNIQUE` en SQLite |
-| Frontend en inglés por defecto + selector **EN / ES** | `static/js/i18n.js`, `/api/rule-text?lang=es` |
-| 6 modos de color (Auto, Light, Dark, High contrast, Ocean, Sand) | Barra superior · `static/css/site.css` |
-| CSP estricta, sin scripts inline | `adapters/inbound/http/app.py` |
+| Landing page that explains the project, with a "Launch console" button | `/` → `/app` |
+| Upload a compressed project (`.zip`, `.tar`, `.tar.gz`, `.tar.bz2`, `.tar.xz`) **or a single source file** (`main.c`, `App.java`, `app.py`…) | `adapters/outbound/archive_reader.py` |
+| Vulnerability detection with file and line: 58 built-in rules (55 code patterns and 3 file-name checks), including 13 for **C/C++** and 9 for **Java** | `domain/rules.py`, `domain/scanner.py` |
+| **Quality Gate**: Pass / Pass with warnings / Fail verdict based on finding severity | `domain/gate.py` |
+| **PDF report** with header, summary, findings table and per-severity cards | "Download report (PDF)" button · `static/css/site.css` (section 12) |
+| JSON report | "Download report (JSON)" button |
+| **Optional AI code review**: a model reads the files and reports vulnerabilities on its own (any language), and its output is validated | `application/ai_review.py` |
+| How to fix it: a fix and an example for each finding, plus an AI assistant | `application/use_cases.py` (`AIAdvisor`) |
+| Key-less public AI API (Pollinations.AI by default, configurable) | `adapters/outbound/ai_http.py` |
+| Markov chain: attack-path risk (0–100 score and most likely path) | `domain/markov.py`, `domain/risk.py` |
+| Mitigation playbooks (simulation) | `domain/playbooks.py` |
+| Exact duplicates are blocked on create (HTTP 409 plus a notice) | `RegistryService`, `UNIQUE` index in SQLite |
+| English UI by default, with an **EN / ES** switch | `static/js/i18n.js`, `/api/rule-text?lang=es` |
+| 6 color modes (Auto, Light, Dark, High contrast, Ocean, Sand) | Top bar · `static/css/site.css` |
+| Strict CSP with no inline scripts | `adapters/inbound/http/app.py` |
 
 ---
 
-## Lenguajes y archivos analizados
+## Supported languages and files
 
-| Nivel de cobertura | Qué detecta | Lenguajes / archivos |
+| Coverage level | What it detects | Languages / files |
 |---|---|---|
-| **Reglas específicas** | Inyección SQL y de comandos, deserialización insegura, XXE, uso de funciones peligrosas, etc. | Python · JavaScript / TypeScript · PHP · **Java** (también Kotlin y Scala) · C / C++ |
-| **Reglas generales** | Secretos escritos en el código, hashes y cifrados débiles, TLS desactivado, CORS abierto, URLs `http://` | Todo lo anterior, más Go, Ruby, Rust y C# |
-| **Infraestructura y configuración** | Configuraciones riesgosas de nube y contenedores, secretos en archivos de configuración | Terraform, Dockerfile, YAML, JSON, scripts de shell, `.env`, `.properties`, `.toml` |
-| **Plantillas** | Puntos de XSS | HTML y plantillas Jinja |
-| **Nombres de archivo** | Llaves privadas, `.env` y bases de datos incluidas en el proyecto | Cualquier archivo |
-| **Revisión con IA (opcional)** | Vulnerabilidades en código que las reglas no cubren | Cualquier lenguaje |
+| **Language-specific rules** | SQL and command injection, unsafe deserialization, XXE, dangerous function calls, etc. | Python · JavaScript / TypeScript · PHP · **Java** (also Kotlin and Scala) · C / C++ |
+| **General rules** | Hard-coded secrets, weak hashes and ciphers, disabled TLS, open CORS, `http://` URLs | All of the above, plus Go, Ruby, Rust and C# |
+| **Infrastructure and config** | Risky cloud and container settings, secrets in config files | Terraform, Dockerfile, YAML, JSON, shell scripts, `.env`, `.properties`, `.toml` |
+| **Templates** | XSS sinks | HTML and Jinja templates |
+| **File names** | Private keys, `.env` files and databases committed to the project | Any file |
+| **AI review (optional)** | Vulnerabilities in code the rules do not cover | Any language |
 
-Las carpetas de dependencias (`node_modules`, `.venv`, `.git`, etc.) se omiten.
+Dependency folders (`node_modules`, `.venv`, `.git`, etc.) are skipped.
 
 ---
 
 ## Quality Gate
 
-Después de cada análisis, la consola muestra un banner con el veredicto del proyecto según el número de hallazgos por severidad:
+After each scan, the console shows a banner with the project verdict, based on the number of findings per severity:
 
-| Veredicto | Condición |
+| Verdict | Condition |
 |---|---|
-| **Reprobado** | Algún hallazgo **crítico**, o **más de 2** altos |
-| **Aprobado con advertencias** | Algún hallazgo **alto**, o **más de 5** medios |
-| **Aprobado** | Ninguna de las condiciones anteriores |
+| **Fail** | Any **critical** finding, or **more than 2** high findings |
+| **Pass with warnings** | Any **high** finding, or **more than 5** medium findings |
+| **Pass** | None of the above |
 
-El banner indica qué condición se superó (por ejemplo, "4 alta (límite 2)").
+The banner states which condition was exceeded (for example, "4 high (limit 2)").
 
-**Para cambiar los límites:** edita `FAIL_LIMITS` y `WARN_LIMITS` en `src/vulnscope/domain/gate.py`. El texto explicativo del banner está en `templates/app.html` y su traducción en `static/js/i18n.js`.
+**To change the limits:** edit `FAIL_LIMITS` and `WARN_LIMITS` in `src/vulnscope/domain/gate.py`. The banner text is in `templates/app.html` and its Spanish translation is in `static/js/i18n.js`.
 
-> El Quality Gate usa solo el conteo por severidad. Un proyecto "Aprobado" no está garantizado como seguro: el análisis es estático y puede tener falsos negativos.
-
----
-
-## Reporte en PDF
-
-El botón **Descargar reporte (PDF)** abre el diálogo de impresión del navegador con un diseño preparado para papel. Para guardarlo, elige **Destino: Guardar como PDF**.
-
-El informe incluye:
-
-1. **Encabezado:** logo, título, nombre del archivo analizado y fecha.
-2. **Página 1:** veredicto del Quality Gate, puntaje de riesgo, conteo por severidad y ruta de ataque.
-3. **Página 2:** tabla resumen de hallazgos (severidad, hallazgo y ubicación).
-4. **Páginas siguientes:** cada hallazgo con su código, la línea marcada y cómo solucionarlo.
-5. **Pie de página:** número de página (en navegadores recientes).
-
-El PDF siempre se imprime con colores claros sobre papel blanco, sin importar el modo de color elegido. El diseño está en la sección `12. IMPRESIÓN / PDF` de `static/css/site.css` (bloque `@media print`) y la acción del botón en `static/js/app.js`.
+> The Quality Gate only counts findings by severity. A "Pass" does not mean the project is safe: the analysis is static and can miss issues.
 
 ---
 
-## Inicio rápido
+## PDF report
+
+The **Download report (PDF)** button opens the browser print dialog with a layout designed for paper. To save it, choose **Destination: Save as PDF**.
+
+The report includes:
+
+1. **Header:** logo, title, name of the analyzed file and date.
+2. **Page 1:** Quality Gate verdict, risk score, counts per severity and attack path.
+3. **Page 2:** findings summary table (severity, finding and location).
+4. **Following pages:** each finding with its code, the highlighted line and how to fix it.
+5. **Footer:** page number (in recent browsers).
+
+The PDF is always printed in light colors on white paper, whatever color mode is selected. The layout is in section `12. PRINT / PDF` of `static/css/site.css` (`@media print` block) and the button action is in `static/js/app.js`.
+
+---
+
+## Quick start
 
 ```bash
-# 1. Crear y activar un entorno virtual
+# 1. Create and activate a virtual environment
 python3 -m venv .venv
-source .venv/bin/activate          # en fish: source .venv/bin/activate.fish
-                                   # en Windows: .venv\Scripts\Activate.ps1
+source .venv/bin/activate          # fish: source .venv/bin/activate.fish
+                                   # Windows: .venv\Scripts\Activate.ps1
 
-# 2. Instalar dependencias
+# 2. Install dependencies
 pip install -r requirements.txt -r requirements-dev.txt
 
-# 3. Iniciar la app
+# 3. Start the app
 python wsgi.py
 ```
 
-Abre <http://127.0.0.1:5000>. En desarrollo las credenciales son `admin` / `demo123`.
+Open <http://127.0.0.1:5000>. In development mode the credentials are `admin` / `demo123`.
 
-Comandos opcionales:
+Optional commands:
 
 ```bash
-python scripts/seed.py     # cargar datos de ejemplo
-python -m pytest           # ejecutar las pruebas
+python scripts/seed.py     # load sample data
+python -m pytest           # run the tests
 ```
 
 ---
 
-## Arquitectura hexagonal
+## API
+
+Routes marked **Token** need a bearer token from `POST /login`. The rest are public and rate limited.
+
+| Method and path | Access | Purpose |
+|---|---|---|
+| `POST /login` | Public | Exchange `username` and `clave` for a JWT |
+| `GET /healthz` | Public | Health check |
+| `GET /api/vulnerabilidades` | Public | List registered vulnerabilities |
+| `GET /api/vulnerabilidades/<id>` | Public | Read one |
+| `POST /api/vulnerabilidades` | **Token** | Create one (409 for an exact duplicate) |
+| `POST /api/vulnerabilidades/bulk` | **Token** | Create several from a list of findings |
+| `PUT`, `DELETE /api/vulnerabilidades/<id>` | **Token** | Update or delete one |
+| `GET /api/vulnerabilidades/<id>/playbook` | **Token** | Mitigation playbook for a registered vulnerability |
+| `POST /api/scan` | Public | Scan an uploaded archive or source file |
+| `GET /api/rules` | Public | List the built-in rules |
+| `GET /api/rule-text?lang=es` | Public | Rule names and fixes in Spanish |
+| `POST /api/playbook` | Public | Playbook for a rule |
+| `POST /api/ai/explain`, `POST /api/ai/summary` | Public | AI explanation of a finding / summary of a scan |
+
+Field names such as `titulo` and `cve_codigo` are kept from the original project for compatibility.
+
+---
+
+## Hexagonal architecture
 
 ```
-domain/         Reglas puras (modelos, scanner, Quality Gate, Markov, playbooks,
-                redacción) — sin Flask ni SQL
-application/    Puertos (ports.py), casos de uso (use_cases.py) y revisión con IA
+domain/         Pure rules (models, scanner, Quality Gate, Markov, playbooks,
+                redaction). No Flask, no SQL
+application/    Ports (ports.py), use cases (use_cases.py) and the AI review
                 (ai_review.py)
 adapters/
-  inbound/http  Flask: rutas, cabeceras de seguridad, rate limit
-  outbound/     SQLite, lector seguro de archivos, cliente IA, JWT/hash
-bootstrap.py    Único lugar donde se conectan adaptadores con puertos
+  inbound/http  Flask: routes, security headers, rate limiting
+  outbound/     SQLite, safe archive reader, AI client, JWT and password hashing
+bootstrap.py    The only place where adapters are wired to ports
 ```
 
-Cambiar SQLite por Postgres, o Pollinations por otro proveedor de IA, solo requiere **escribir un adaptador nuevo**: el dominio no se toca.
+Replacing SQLite with Postgres, or Pollinations with another AI provider, only requires **writing a new adapter**. The domain does not change.
 
 ---
 
-## Idioma y modos de color
+## Language and color modes
 
-El selector **EN | ES** y el menú de color están en la barra superior de la landing y de la consola. La elección se guarda en el navegador (`localStorage`).
+The **EN | ES** switch and the color menu are in the top bar of the landing page and the console. The choice is saved in the browser (`localStorage`).
 
-El idioma cambia los textos de la interfaz, los nombres y soluciones de cada regla, los playbooks, el Quality Gate, el encabezado del PDF y la respuesta de la IA (se le pide en español).
+The language changes the interface text, rule names and fixes, playbooks, the Quality Gate, the PDF header and the AI reply (the model is asked to answer in Spanish).
 
-**Para añadir un idioma:**
+**To add a language:**
 
-1. Agrega las claves en `ES` dentro de `static/js/i18n.js`.
-2. Agrega el texto de las reglas en `domain/i18n_es.py`.
+1. Add the keys to `ES` in `static/js/i18n.js`.
+2. Add the rule text to `domain/i18n_es.py`.
 
-**Al agregar una regla nueva** en `domain/rules.py`, agrega también su traducción en `RULE_TEXT_ES` (`domain/i18n_es.py`). Sin ella, el endpoint `/api/rule-text?lang=es` falla.
+**When you add a rule** in `domain/rules.py`, also add its translation to `RULE_TEXT_ES` (`domain/i18n_es.py`). Without it, the `/api/rule-text?lang=es` endpoint fails.
 
-> La página principal muestra el total de reglas calculado automáticamente. Su traducción al español en `i18n.js` incluye ese número (`"59 checks cover…"`), así que si el total cambia hay que actualizarlo ahí también.
+> The landing page computes the rule total automatically. Its Spanish translation in `i18n.js` contains that number as plain text, so if the total changes you must update it there too.
 
 ---
 
-## Despliegue en producción
+## Deployment
 
-1. Copia la configuración y complétala:
+### Docker (recommended for production)
+
+1. Copy the configuration and fill it in:
 
    ```bash
    cp .env.example .env
-   python scripts/hash_password.py   # genera ADMIN_PASSWORD_HASH
+   python scripts/hash_password.py   # generates ADMIN_PASSWORD_HASH
    ```
 
-   | Variable | Descripción |
+   | Variable | Description |
    |---|---|
-   | `APP_ENV` | Usa `production` para activar las validaciones estrictas |
-   | `SECRET_KEY` | Clave para firmar los JWT |
-   | `ADMIN_PASSWORD_HASH` | Hash de la contraseña del administrador |
-   | `ALLOWED_HOSTS` | Hosts permitidos |
-   | `TRUSTED_PROXIES` | Usa `1` si hay un proxy inverso delante |
-   | `AI_URL` / `AI_MODEL` | Endpoint y modelo del proveedor de IA |
+   | `APP_ENV` | Use `production` to enable strict validation |
+   | `SECRET_KEY` | Key used to sign JWTs (32+ characters) |
+   | `ADMIN_PASSWORD_HASH` | Hash of the administrator password |
+   | `ALLOWED_HOSTS` | Comma-separated list of allowed host names |
+   | `TRUSTED_PROXIES` | Use `1` if there is a reverse proxy in front |
+   | `DATABASE_PATH` | SQLite file path (`/data/vulnscope.db` in the container) |
+   | `AI_ENABLED` | Set to `0` to disable all external AI calls |
+   | `AI_URL` / `AI_MODEL` | Endpoint and model of the AI provider |
 
-   > Con `APP_ENV=production` la app **no arranca** si falta `SECRET_KEY`, `ADMIN_PASSWORD_HASH` o `ALLOWED_HOSTS`.
-   > El archivo `.env` **nunca** se sube al repositorio: créalo directamente en el servidor.
+   > With `APP_ENV=production` the app **refuses to start** if `SECRET_KEY`, `ADMIN_PASSWORD_HASH` or `ALLOWED_HOSTS` is missing.
+   > Never commit the `.env` file: create it directly on the server.
 
-2. Levanta el contenedor (sin root, sistema de archivos de solo lectura, sin capabilities):
+2. Start the container (non-root user, read-only filesystem, no capabilities):
 
    ```bash
    docker compose up -d --build
    ```
 
-3. Coloca un proxy inverso con TLS delante (Caddy, Nginx o ALB).
+3. Put a reverse proxy with TLS in front (Caddy, Nginx or an ALB).
 
-**Caché de archivos estáticos:** `SEND_FILE_MAX_AGE_DEFAULT` en `adapters/inbound/http/app.py` controla cuánto guarda el navegador `app.js`, `site.css` e `i18n.js` (3600 s en producción). Durante el desarrollo, bájalo a `0` o usa *Disable cache* en las herramientas del navegador para ver los cambios al instante.
+### Vercel
 
----
+The repository exposes the Flask app as `app` in `wsgi.py`, so Vercel can deploy it without extra configuration. Things to know:
 
-## Seguridad implementada
+- Vercel's filesystem is read-only except `/tmp`. When `VERCEL` is set and `DATABASE_PATH` is not, the SQLite database is created at `/tmp/vulnscope.db`. **Data is ephemeral**: it is lost on cold starts and is not shared between instances. This is fine for a demo, not for storing real data.
+- Environment variables are not copied when you fork a repository or create a new Vercel project. Set them in **Settings → Environment Variables**.
+- Without `APP_ENV=production` the app starts in development mode: the admin password is `demo123` and the signing key is random per instance, so a login token may not be valid on another instance. For a stable public deployment set `APP_ENV`, `SECRET_KEY`, `ADMIN_PASSWORD_HASH` and `ALLOWED_HOSTS` (your Vercel domain).
 
-**Cabeceras y navegador**
-- CSP estricta sin inline (`script-src 'self'`), HSTS, X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy, COOP/CORP.
-- Salida de la IA y datos del análisis mostrados solo con `textContent`.
+### Static file caching
 
-**Autenticación y acceso**
-- JWT HS256 con `exp`/`iss`/`iat`; contraseñas guardadas solo como hash salado.
-- Rate limit por endpoint y bloqueo de cuenta tras 5 fallos.
-- Validación de `Host`.
-
-**Archivos subidos**
-- Límites de tamaño, número de entradas y descompresión (protección contra zip-slip, symlinks y zip/tar bombs).
-- Detección de formato por *magic bytes*.
-- El contenido subido nunca se ejecuta ni se escribe a disco.
-
-**Datos y IA**
-- Secretos enmascarados antes de mostrarse o enviarse a la IA.
-- Mitigación de *prompt injection* (el código se marca como dato no confiable).
-- SQL parametrizado.
-- Errores genéricos hacia el cliente (detalles solo en logs).
+`SEND_FILE_MAX_AGE_DEFAULT` in `adapters/inbound/http/app.py` controls how long the browser caches `app.js`, `site.css` and `i18n.js` (3600 s in production). While developing, set it to `0` or use *Disable cache* in the browser dev tools to see changes right away.
 
 ---
 
-## Limitaciones
+## Security
 
-- **IA pública:** la llamada real a `text.pollinations.ai` no pudo probarse en el entorno de desarrollo por falta de salida a Internet. Se probó con un proveedor simulado y con el *fallback* local. Verifica el endpoint y modelo vigentes y ajusta `AI_URL` / `AI_MODEL`. Si el servicio falla, la app responde con guía integrada y no se rompe.
-- **Privacidad:** el código enviado a un servicio público sale de tu control. La revisión con IA envía el código fuente (con los secretos ya enmascarados) y solo ocurre si marcas la casilla *Analizar el código con IA*. Para código privado déjala desactivada o usa `AI_ENABLED=0`.
-- **Revisión con IA:** revisa como máximo 10 fragmentos (~12 000 caracteres c/u) por análisis, prioriza los archivos con hallazgos previos y tiene un presupuesto de 50 s. Si el servicio no responde, la interfaz lo indica en vez de mostrar ceros sin explicación. Los hallazgos de la IA se validan (línea real, severidad y CWE permitidos), pero pueden ser falsos positivos.
-- **Quality Gate:** los límites son fijos en el código (`domain/gate.py`) y no se configuran desde la interfaz. Un veredicto "Aprobado" no prueba que el código sea seguro.
-- **Reporte en PDF:** se genera con la impresión del navegador, así que su aspecto depende de este. Chrome y Edge recientes dan el mejor resultado (el número de página en el pie requiere Chrome 131 o superior). Incluye como máximo los primeros 300 hallazgos y respeta el filtro de severidad activo.
-- **Cobertura de lenguajes:** las reglas específicas cubren Python, JavaScript/TypeScript, PHP, Java y C/C++. En otros lenguajes solo aplican las reglas generales; para ellos conviene usar la revisión con IA.
-- **Escalado:** el rate limit y el bloqueo de cuenta viven en memoria (1 worker). Con varios workers o instancias usa Redis o el limitador del proxy.
-- **Usuarios:** hay un único administrador definido por configuración. SQLite es suficiente para un grupo pequeño.
-- **Análisis estático:** se basa en patrones, puede dar falsos positivos o negativos y no sustituye una auditoría.
+**Headers and browser**
+- Strict CSP with no inline code (`script-src 'self'`), HSTS, X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy, COOP/CORP.
+- AI output and scan data are rendered only with `textContent`.
+
+**Authentication and access**
+- JWT (HS256) with `exp`, `iss` and `iat`; passwords stored only as salted hashes.
+- Per-endpoint rate limiting and account lockout after 5 failed logins (5 minutes).
+- `Host` header validation.
+
+**Uploaded files**
+- Limits on size, number of entries and decompression ratio (protection against zip-slip, symlinks and zip/tar bombs).
+- Format detection by magic bytes.
+- Uploaded content is read in memory and never executed or written to disk.
+
+**Data and AI**
+- Secrets are masked before being displayed or sent to the AI.
+- Prompt injection mitigation (the code is marked as untrusted data).
+- Parameterized SQL.
+- Generic error messages to the client (details only in logs).
 
 ---
 
-## Cambios respecto al proyecto original
+## Limitations
 
-**Nuevo en la versión actual**
-- **Quality Gate** con veredicto Aprobado / Aprobado con advertencias / Reprobado (`domain/gate.py`).
-- **9 reglas de Java** (`JAV001`–`JAV009`): SQL concatenado, comandos del sistema, deserialización, números aleatorios predecibles, TLS desactivado, XXE, `printStackTrace`, `catch` demasiado amplio y contraseña en la URL de JDBC.
-- **Reporte en PDF** con diseño propio para impresión.
-- Se **retiró el pronóstico de ciclo de vida** (cadena de Markov sobre el historial de estados). La cadena de Markov se conserva para el riesgo de la ruta de ataque.
+- **Public AI service:** the default provider (`text.pollinations.ai`) is a third-party service whose availability and model names can change. Adjust `AI_URL` / `AI_MODEL` if needed. If the service fails, the app falls back to built-in guidance and keeps working.
+- **Privacy:** code sent to a public service leaves your control. The AI review sends the source code (with secrets already masked) and only runs if you tick *Analyze the code with AI*. For private code, leave it unticked or set `AI_ENABLED=0`.
+- **AI review:** it reviews at most 10 chunks (about 12,000 characters each) per scan, prioritizes files that already have findings, and has a 50-second budget. If the service does not answer, the interface says so instead of showing zeros. AI findings are validated (real line, allowed severity and CWE) but can still be false positives.
+- **Quality Gate:** the limits are fixed in code (`domain/gate.py`) and cannot be changed from the interface. A "Pass" does not prove the code is safe.
+- **PDF report:** it is generated through the browser's print function, so its look depends on the browser. Recent Chrome and Edge give the best result (the page number in the footer needs Chrome 131 or later). It includes at most the first 300 findings and respects the active severity filter.
+- **Language coverage:** language-specific rules cover Python, JavaScript/TypeScript, PHP, Java and C/C++. Other languages only get the general rules, so use the AI review for them.
+- **Scaling:** the rate limiter and account lockout live in memory (one worker). With several workers or instances, use Redis or the proxy's limiter.
+- **Users:** there is a single administrator defined in configuration. SQLite is enough for a small group.
+- **Static analysis:** it is pattern based, can produce false positives and false negatives, and does not replace an audit.
 
-**Corregido (versión anterior)**
-- Analizar un proyecto/archivo `.c` daba todo en cero: el escáner no tenía ninguna regla para C/C++ y la IA solo "explicaba" hallazgos ya existentes (con 0 hallazgos ni siquiera se llamaba). Ahora hay reglas de C/C++ y una revisión real del código con IA; además se aceptan `.cc`, `.cxx`, `.hpp`, `.hh`, `.hxx` y archivos sueltos.
-- Los comentarios en C ya no ocultan código real (`*p = x;`, `--i;`, `#define …`).
-- Timeout de gunicorn subido a 120 s por la revisión con IA.
+---
 
-**Corregido (versión inicial)**
-- `SECRET_KEY` y contraseña en texto plano.
+## Changes from the original project
+
+**New in the current version**
+- **Quality Gate** with a Pass / Pass with warnings / Fail verdict (`domain/gate.py`).
+- **9 Java rules** (`JAV001`–`JAV009`): concatenated SQL, system commands, deserialization, predictable random numbers, disabled TLS, XXE, `printStackTrace`, overly broad `catch` and a password in the JDBC URL.
+- **PDF report** with its own print layout.
+- **Vercel support:** the database defaults to `/tmp` when running on Vercel.
+- The **lifecycle forecast** (a Markov chain over the state history) was removed. The Markov chain is kept for attack-path risk.
+
+**Fixed (previous version)**
+- Scanning a `.c` project or file returned all zeros: the scanner had no C/C++ rules, and the AI only "explained" existing findings (with 0 findings it was not even called). There are now C/C++ rules and a real AI code review. The scanner also accepts `.cc`, `.cxx`, `.hpp`, `.hh`, `.hxx` and single files.
+- Comments in C no longer hide real code (`*p = x;`, `--i;`, `#define …`).
+- Gunicorn timeout raised to 120 s because of the AI review.
+
+**Fixed (initial version)**
+- Plain-text `SECRET_KEY` and password.
 - `debug=True`.
-- Respuesta 401 del login con clave `token`.
-- `puntaje_cvss = NaN` aceptado.
-- Markov que devolvía valores enormes si "cerrada" era inalcanzable.
-- `.db` y `.venv` dentro del repositorio.
+- Login 401 response using a `token` key.
+- `puntaje_cvss = NaN` being accepted.
+- Markov chain returning huge values when "closed" was unreachable.
+- `.db` and `.venv` files inside the repository.
 
-**Compatibilidad de la API**
-- Se conservan rutas y campos (`/login`, `/api/vulnerabilidades`, `titulo`, `cve_codigo`…).
-- El identificador acepta también `CWE-NNN`.
-- El playbook ahora devuelve `{strategy, steps[]}` en inglés.
-- La respuesta de `/api/scan` incluye ahora el campo `gate`.
+**API compatibility**
+- Routes and fields are kept (`/login`, `/api/vulnerabilidades`, `titulo`, `cve_codigo`…).
+- The identifier also accepts `CWE-NNN`.
+- The playbook now returns `{strategy, steps[]}` in English.
+- The `/api/scan` response now includes a `gate` field.
 
-**Duplicados**
-- Un duplicado "exacto" tiene mismos título, identificador, severidad, estado y puntaje (tras quitar espacios en los extremos).
-- También se bloquea al **editar** un registro hasta igualar otro.
+**Duplicates**
+- An "exact" duplicate has the same title, identifier, severity, status and score (after trimming whitespace).
+- Editing a record so that it matches another one is also blocked.
 
 ---
 
-## Autores
+## Authors
 
-Grupo 4 — Cloud Computing para el desarrollo de software: Daimerson Avila, Juan Bonilla, Sofia Siza, Sebastian Cetina.
+Group 4, Cloud Computing for Software Development: Daimerson Avila, Juan Bonilla, Sofia Siza, Sebastian Cetina.
